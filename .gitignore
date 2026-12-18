@@ -1,0 +1,4 @@
+rgbforce
+*.o
+*.dSYM/
+.DS_Store
