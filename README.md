@@ -71,6 +71,11 @@ the monitor's real backlight, and falls back to a gamma ramp when the link canno
 DDC — common with DisplayPort-to-HDMI adapters that do not bridge the I2C lines. The menu
 says which method a display is using.
 
+**Brightness Control** can be switched off per display. With it off, the slider is hidden,
+the display is left at its native brightness, and Pocketknife sends no DDC traffic to it —
+useful for a monitor you drive with its own buttons, or one that reacts badly to DDC.
+The RGB fix is independent and keeps working.
+
 Gamma dimming compresses the signal rather than reducing the backlight, so blacks do not
 get deeper and low levels can band. Brightness is floored at 25% and restored on quit, so
 a display is never left dark with nothing running to undo it.

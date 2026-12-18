@@ -25,6 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private let rgbKey = "forcedDisplays"
     private let brightKey = "brightness"
+    private let brightOffKey = "brightnessOff"
 
     private var forced: Set<String> {
         get { Set(UserDefaults.standard.stringArray(forKey: rgbKey) ?? []) }
@@ -33,6 +34,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var brightness: [String: Double] {
         get { UserDefaults.standard.dictionary(forKey: brightKey) as? [String: Double] ?? [:] }
         set { UserDefaults.standard.set(newValue, forKey: brightKey) }
+    }
+    /// Displays the user has opted out of brightness control entirely.
+    /// Absent means enabled, so existing setups keep working.
+    private var brightnessOff: Set<String> {
+        get { Set(UserDefaults.standard.stringArray(forKey: brightOffKey) ?? []) }
+        set { UserDefaults.standard.set(Array(newValue).sorted(), forKey: brightOffKey) }
     }
 
     func applicationDidFinishLaunching(_ note: Notification) {
@@ -117,9 +124,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 item.state = forced.contains(d.key) ? .on : .off
                 menu.addItem(item)
 
-                let how = BrightnessManager.shared.method(for: d)
-                menu.addItem(note("      \(d.encodingLabel) · \(how.rawValue) brightness"))
-                menu.addItem(sliderRow(for: d))
+                let bEnabled = !brightnessOff.contains(d.key)
+                if bEnabled {
+                    // probing costs I2C traffic, so only do it when the feature is on
+                    let how = BrightnessManager.shared.method(for: d)
+                    menu.addItem(note("      \(d.encodingLabel) · \(how.rawValue) brightness"))
+                } else {
+                    menu.addItem(note("      \(d.encodingLabel)"))
+                }
+
+                let bt = NSMenuItem(title: "      Brightness Control",
+                                    action: #selector(toggleBrightnessControl(_:)), keyEquivalent: "")
+                bt.target = self
+                bt.representedObject = d.key
+                bt.state = bEnabled ? .on : .off
+                menu.addItem(bt)
+
+                if bEnabled { menu.addItem(sliderRow(for: d)) }
             }
             if !displays.isEmpty {
                 let re = NSMenuItem(title: "  Reapply Now", action: #selector(reapply), keyEquivalent: "")
@@ -168,6 +189,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let saved = brightness
         guard !saved.isEmpty else { return }
         for d in DisplayManager.shared.list() {
+            if brightnessOff.contains(d.key) { continue }
             if let lvl = saved[d.key], lvl < 1.0 {
                 BrightnessManager.shared.set(d, level: lvl)
             }
@@ -175,12 +197,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func brightnessChanged(_ sender: DisplaySlider) {
-        guard let d = DisplayManager.shared.list().first(where: { $0.key == sender.displayKey })
+        guard !brightnessOff.contains(sender.displayKey),
+              let d = DisplayManager.shared.list().first(where: { $0.key == sender.displayKey })
         else { return }
         BrightnessManager.shared.set(d, level: sender.doubleValue)
         var b = brightness
         b[sender.displayKey] = sender.doubleValue
         brightness = b
+    }
+
+    @objc private func toggleBrightnessControl(_ sender: NSMenuItem) {
+        guard let k = sender.representedObject as? String else { return }
+        var off = brightnessOff
+        if off.contains(k) {
+            off.remove(k)
+            brightnessOff = off
+        } else {
+            off.insert(k)
+            brightnessOff = off
+            var b = brightness
+            b.removeValue(forKey: k)        // forget the level too, so re-enabling starts clean
+            brightness = b
+        }
+        // Gamma restore is system-wide, so put everything back and reapply what is still on.
+        BrightnessManager.shared.restoreAll()
+        applyAll()
     }
 
     @objc private func toggleDisplay(_ sender: NSMenuItem) {
