@@ -2,3 +2,4 @@ rgbforce
 *.o
 *.dSYM/
 .DS_Store
+app/Pocketknife.app/

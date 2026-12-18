@@ -53,6 +53,25 @@ The DCP now believes the monitor cannot do YCbCr at all, so it falls back to RGB
 
 No root. No `sudo`. No SIP change. No kernel extension. No code-signing entitlement.
 
+## Pocketknife (menu bar app)
+
+If you would rather click than type, `app/` builds **Pocketknife** — a menu bar app that
+wraps the same engine.
+
+```sh
+./app/build.sh && open app/Pocketknife.app
+```
+
+A wrench appears in the menu bar. The menu lists every external display with what it
+advertises; click one to toggle **Force RGB**. The choice is remembered and reapplied
+automatically whenever displays change, so reconnecting just works.
+
+It also has an **NTFS** section listing attached NTFS volumes and whether each is mounted
+read-only or read-write. Note that macOS ships only a read-only NTFS driver: Pocketknife
+reports status and points you at a write driver, but it cannot write to NTFS on its own.
+
+`Launch at Login` is in the menu. No daemon or LaunchAgent needed if you use the app.
+
 ## Install
 
 ```sh
