@@ -66,6 +66,19 @@ A wrench appears in the menu bar. The menu lists every external display with wha
 advertises; click one to toggle **Force RGB**. The choice is remembered and reapplied
 automatically whenever displays change, so reconnecting just works.
 
+Each display also gets a **brightness** slider. Pocketknife prefers DDC/CI, which drives
+the monitor's real backlight, and falls back to a gamma ramp when the link cannot carry
+DDC — common with DisplayPort-to-HDMI adapters that do not bridge the I2C lines. The menu
+says which method a display is using.
+
+Gamma dimming compresses the signal rather than reducing the backlight, so blacks do not
+get deeper and low levels can band. Brightness is floored at 25% and restored on quit, so
+a display is never left dark with nothing running to undo it.
+
+Detecting DDC needs care: a link with no DDC still returns bytes, and always the *same*
+bytes. Pocketknife asks for a real VCP code and a nonsense one and compares the replies —
+identical answers mean nothing is listening.
+
 It also has an **NTFS** section listing attached NTFS volumes and whether each is mounted
 read-only or read-write. Note that macOS ships only a read-only NTFS driver: Pocketknife
 reports status and points you at a write driver, but it cannot write to NTFS on its own.

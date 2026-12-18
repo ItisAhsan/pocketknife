@@ -139,6 +139,13 @@ final class DisplayManager {
         return n
     }
 
+    /// Run `body` with the live IOAVService for one display, if it is attached.
+    func withService(key: String, _ body: (CFTypeRef) -> Void) {
+        forEachExternal { info, av, _ in
+            if info.key == key { body(av) }
+        }
+    }
+
     func reset(key: String? = nil) {
         var any = false
         forEachExternal { info, av, _ in

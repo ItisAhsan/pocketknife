@@ -17,13 +17,22 @@ func displayReconfigured(_ id: CGDirectDisplayID,
     }
 }
 
+final class DisplaySlider: NSSlider {
+    var displayKey = ""
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
-    private let key = "forcedDisplays"
+    private let rgbKey = "forcedDisplays"
+    private let brightKey = "brightness"
 
     private var forced: Set<String> {
-        get { Set(UserDefaults.standard.stringArray(forKey: key) ?? []) }
-        set { UserDefaults.standard.set(Array(newValue).sorted(), forKey: key) }
+        get { Set(UserDefaults.standard.stringArray(forKey: rgbKey) ?? []) }
+        set { UserDefaults.standard.set(Array(newValue).sorted(), forKey: rgbKey) }
+    }
+    private var brightness: [String: Double] {
+        get { UserDefaults.standard.dictionary(forKey: brightKey) as? [String: Double] ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: brightKey) }
     }
 
     func applicationDidFinishLaunching(_ note: Notification) {
@@ -40,7 +49,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         applyAll()
     }
 
-    // MARK: menu
+    /// Never leave a display dimmed with nothing running to undo it.
+    func applicationWillTerminate(_ note: Notification) {
+        BrightnessManager.shared.restoreAll()
+    }
+
+    // MARK: menu building
 
     func menuWillOpen(_ menu: NSMenu) { rebuild(menu) }
 
@@ -62,18 +76,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return i
     }
 
+    private func sliderRow(for d: DisplayInfo) -> NSMenuItem {
+        let item = NSMenuItem()
+        let view = NSView(frame: NSRect(x: 0, y: 0, width: 240, height: 30))
+
+        let label = NSTextField(labelWithString: "Brightness")
+        label.font = NSFont.systemFont(ofSize: 11)
+        label.textColor = .secondaryLabelColor
+        label.frame = NSRect(x: 22, y: 7, width: 68, height: 16)
+        view.addSubview(label)
+
+        let s = DisplaySlider(frame: NSRect(x: 94, y: 5, width: 132, height: 20))
+        s.minValue = BrightnessManager.floor
+        s.maxValue = 1.0
+        s.doubleValue = brightness[d.key] ?? 1.0
+        s.displayKey = d.key
+        s.isContinuous = true
+        s.target = self
+        s.action = #selector(brightnessChanged(_:))
+        view.addSubview(s)
+
+        item.view = view
+        return item
+    }
+
     private func rebuild(_ menu: NSMenu) {
         menu.removeAllItems()
 
-        // ---- Displays ----
         menu.addItem(header("DISPLAYS"))
         if !DisplayManager.shared.available {
             menu.addItem(note("  Private display API unavailable"))
         } else {
             let displays = DisplayManager.shared.list()
-            if displays.isEmpty {
-                menu.addItem(note("  No external displays"))
-            }
+            if displays.isEmpty { menu.addItem(note("  No external displays")) }
             for d in displays {
                 let item = NSMenuItem(title: "  \(d.name)",
                                       action: #selector(toggleDisplay(_:)), keyEquivalent: "")
@@ -81,19 +116,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 item.representedObject = d.key
                 item.state = forced.contains(d.key) ? .on : .off
                 menu.addItem(item)
-                menu.addItem(note("      \(d.encodingLabel) · \(d.serial.isEmpty ? "no serial" : d.serial)"))
+
+                let how = BrightnessManager.shared.method(for: d)
+                menu.addItem(note("      \(d.encodingLabel) · \(how.rawValue) brightness"))
+                menu.addItem(sliderRow(for: d))
             }
             if !displays.isEmpty {
                 let re = NSMenuItem(title: "  Reapply Now", action: #selector(reapply), keyEquivalent: "")
-                re.target = self
-                menu.addItem(re)
-                let cl = NSMenuItem(title: "  Clear All Overrides", action: #selector(clearAll), keyEquivalent: "")
-                cl.target = self
-                menu.addItem(cl)
+                re.target = self; menu.addItem(re)
+                let cl = NSMenuItem(title: "  Reset Display Overrides", action: #selector(clearAll), keyEquivalent: "")
+                cl.target = self; menu.addItem(cl)
             }
         }
 
-        // ---- NTFS ----
         menu.addItem(.separator())
         menu.addItem(header("NTFS VOLUMES"))
         let vols = NTFSManager.ntfsVolumes()
@@ -113,45 +148,55 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else {
             menu.addItem(note("  No write driver installed"))
             let g = NSMenuItem(title: "  Get a write driver…", action: #selector(openDriverHelp), keyEquivalent: "")
-            g.target = self
-            menu.addItem(g)
+            g.target = self; menu.addItem(g)
         }
 
-        // ---- App ----
         menu.addItem(.separator())
         let login = NSMenuItem(title: "Launch at Login", action: #selector(toggleLogin), keyEquivalent: "")
         login.target = self
         login.state = (SMAppService.mainApp.status == .enabled) ? .on : .off
         menu.addItem(login)
         let q = NSMenuItem(title: "Quit Pocketknife", action: #selector(quit), keyEquivalent: "q")
-        q.target = self
-        menu.addItem(q)
+        q.target = self; menu.addItem(q)
     }
 
     // MARK: actions
 
     func applyAll() {
-        guard !forced.isEmpty else { return }
         suppressUntil = Date().addingTimeInterval(5)
-        DisplayManager.shared.apply(keys: forced)
+        if !forced.isEmpty { DisplayManager.shared.apply(keys: forced) }
+        let saved = brightness
+        guard !saved.isEmpty else { return }
+        for d in DisplayManager.shared.list() {
+            if let lvl = saved[d.key], lvl < 1.0 {
+                BrightnessManager.shared.set(d, level: lvl)
+            }
+        }
+    }
+
+    @objc private func brightnessChanged(_ sender: DisplaySlider) {
+        guard let d = DisplayManager.shared.list().first(where: { $0.key == sender.displayKey })
+        else { return }
+        BrightnessManager.shared.set(d, level: sender.doubleValue)
+        var b = brightness
+        b[sender.displayKey] = sender.doubleValue
+        brightness = b
     }
 
     @objc private func toggleDisplay(_ sender: NSMenuItem) {
         guard let k = sender.representedObject as? String else { return }
         var f = forced
-        if f.contains(k) {
-            f.remove(k)
-            forced = f
-            DisplayManager.shared.reset(key: k)
-        } else {
-            f.insert(k)
-            forced = f
-            applyAll()
-        }
+        if f.contains(k) { f.remove(k); forced = f; DisplayManager.shared.reset(key: k) }
+        else             { f.insert(k); forced = f; applyAll() }
     }
 
-    @objc private func reapply()  { applyAll() }
-    @objc private func clearAll() { DisplayManager.shared.reset() }
+    @objc private func reapply() { applyAll() }
+
+    @objc private func clearAll() {
+        DisplayManager.shared.reset()
+        BrightnessManager.shared.restoreAll()
+        brightness = [:]
+    }
 
     @objc private func openVolume(_ sender: NSMenuItem) {
         guard let p = sender.representedObject as? String else { return }
@@ -166,9 +211,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         do {
             if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() }
             else { try SMAppService.mainApp.register() }
-        } catch {
-            NSLog("Pocketknife: login item failed — %@", error.localizedDescription)
-        }
+        } catch { NSLog("Pocketknife: login item failed — %@", error.localizedDescription) }
     }
 
     @objc private func quit() { NSApp.terminate(nil) }
