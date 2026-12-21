@@ -9,10 +9,10 @@ the monitor decodes the signal as RGB.
 ```
 $ rgbforce list
 NAME               VENDOR   PRODUCT  SERIAL         ADVERTISES                 RULE
-VX2452 Series      23139    56878    TVT174882708   RGB + YCbCr 4:4:4          yes
+VX2452 Series      23139    56878    ABC123456789   RGB + YCbCr 4:4:4          yes
 
 $ rgbforce apply
-  VX2452 Series [23139:56878:TVT174882708]: RGB forced
+  VX2452 Series [23139:56878:ABC123456789]: RGB forced
 ```
 
 ## The problem
@@ -112,7 +112,7 @@ rgbforce watch           # apply, then reapply on hotplug
 `~/.config/rgbforce/displays.conf` — one rule per line, `vendor:product:serial`:
 
 ```
-23139:56878:TVT174882708    # ViewSonic VX2452 — pink tint over HDMI
+23139:56878:ABC123456789    # ViewSonic VX2452 — pink tint over HDMI
 1507:12802:*                # any unit of this model
 ```
 

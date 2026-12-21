@@ -2,4 +2,4 @@
 # Format: vendor:product:serial     ("*" as serial matches any unit of that model)
 # Copy to ~/.config/rgbforce/displays.conf and fill in from `rgbforce list`.
 
-# 23139:56878:TVT174882708    # ViewSonic VX2452 — pink/magenta tint over HDMI
+# 23139:56878:ABC123456789    # ViewSonic VX2452 — pink/magenta tint over HDMI
