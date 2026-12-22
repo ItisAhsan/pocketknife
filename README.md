@@ -84,9 +84,40 @@ Detecting DDC needs care: a link with no DDC still returns bytes, and always the
 bytes. Pocketknife asks for a real VCP code and a nonsense one and compares the replies —
 identical answers mean nothing is listening.
 
-It also has an **NTFS** section listing attached NTFS volumes and whether each is mounted
-read-only or read-write. Note that macOS ships only a read-only NTFS driver: Pocketknife
-reports status and points you at a write driver, but it cannot write to NTFS on its own.
+### NTFS
+
+The **NTFS** section lists NTFS partitions whether or not they are mounted — an unmounted
+one is invisible to `statfs`, and that is exactly the case worth surfacing. Each shows its
+state, why it is read-only if it is, and a Mount / Unmount action. Mounting goes through
+Disk Arbitration (`diskutil`), the only route both third-party drivers document as working
+on a physical disk; `mount -F` fails with `EACCES` on `/dev/rdiskN`.
+
+macOS ships only a **read-only** NTFS driver. Writing needs a third-party one, and
+Pocketknife deliberately does not install or bundle any. As of December 2026:
+
+| | ttntfs | ntfs4mac |
+|---|---|---|
+| Built on | FSKit + Linux `fs/ntfs` port | FSKit + libntfs-3g |
+| Latest stable | 0.4.2 | 0.1.1 (preview) |
+| Licence | GPL-2.0 | GPL-2.0-or-later |
+| Scriptable mount | not documented | yes |
+
+Both are young, and the current releases carry real risks:
+
+- **ttntfs 0.4.2**, the latest *stable*, has three data-integrity bugs the project documents
+  in its own 0.5.0-beta.1 notes: a sparse-file hole write can leave a deleted file's data
+  readable; the compressed writer can overwrite clusters owned by another file; and a failed
+  compressed rewrite can lose a 64 KiB block. The fixes are only in the beta.
+- **ntfs4mac 0.1.1** is labelled a preview, and its own README says it has not been tested
+  on Apple Silicon or on Windows-formatted disks.
+
+So Pocketknife reports and mounts, and leaves the choice of driver — and the risk — to you.
+If a drive is yours to reformat and you only need it to work on macOS and Windows,
+**exFAT is read-write on both natively** and avoids this problem entirely.
+
+Pocketknife detects a driver if one is installed and will say so in the menu. It also
+detects `hiberfil.sys`, since a Windows fast-shutdown leaves the volume unsafe to write
+and is a far more common cause of read-only mounts than people expect.
 
 `Launch at Login` is in the menu. No daemon or LaunchAgent needed if you use the app.
 

@@ -152,23 +152,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         menu.addItem(.separator())
         menu.addItem(header("NTFS VOLUMES"))
-        let vols = NTFSManager.ntfsVolumes()
-        if vols.isEmpty {
+        let parts = NTFSManager.partitions()
+        if parts.isEmpty {
             menu.addItem(note("  None attached"))
         } else {
-            for v in vols {
-                let item = NSMenuItem(title: "  \(v.name) — \(v.readOnly ? "read-only" : "read-write")",
-                                      action: #selector(openVolume(_:)), keyEquivalent: "")
+            for part in parts {
+                let state = part.isMounted ? (part.readOnly ? "read-only" : "read-write") : "not mounted"
+                let item = NSMenuItem(title: "  \(part.name) — \(state)",
+                                      action: #selector(revealVolume(_:)), keyEquivalent: "")
                 item.target = self
-                item.representedObject = v.path
+                item.representedObject = part.device
+                item.isEnabled = part.isMounted
                 menu.addItem(item)
+
+                if let why = NTFSManager.readOnlyReason(part) { menu.addItem(note("      \(why)")) }
+
+                let act = NSMenuItem(title: part.isMounted ? "      Unmount" : "      Mount",
+                                     action: #selector(toggleMount(_:)), keyEquivalent: "")
+                act.target = self
+                act.representedObject = part.device
+                menu.addItem(act)
             }
         }
-        if let drv = NTFSManager.writeDriver() {
-            menu.addItem(note("  Write driver: \((drv as NSString).lastPathComponent)"))
-        } else {
-            menu.addItem(note("  No write driver installed"))
-            let g = NSMenuItem(title: "  Get a write driver…", action: #selector(openDriverHelp), keyEquivalent: "")
+
+        let drv = NTFSManager.installedDriver()
+        menu.addItem(note(drv == .none
+            ? "  No write driver — macOS NTFS is read-only"
+            : "  Write driver: \(drv.rawValue)"))
+        if drv == .none {
+            let g = NSMenuItem(title: "  About write support…", action: #selector(openDriverHelp), keyEquivalent: "")
             g.target = self; menu.addItem(g)
         }
 
@@ -239,9 +251,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         brightness = [:]
     }
 
-    @objc private func openVolume(_ sender: NSMenuItem) {
-        guard let p = sender.representedObject as? String else { return }
-        NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: p)
+    @objc private func revealVolume(_ sender: NSMenuItem) {
+        guard let dev = sender.representedObject as? String,
+              let part = NTFSManager.partitions().first(where: { $0.device == dev }),
+              let path = part.mountPath else { return }
+        NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: path)
+    }
+
+    /// Mounting goes through Disk Arbitration, the only route both third-party
+    /// drivers document as working on a physical disk.
+    @objc private func toggleMount(_ sender: NSMenuItem) {
+        guard let dev = sender.representedObject as? String,
+              let part = NTFSManager.partitions().first(where: { $0.device == dev }) else { return }
+        let mounted = part.isMounted
+        DispatchQueue.global(qos: .userInitiated).async {
+            let out = mounted ? NTFSManager.unmount(dev) : NTFSManager.mount(dev)
+            NSLog("Pocketknife: %@ %@ — %@", mounted ? "unmount" : "mount", dev,
+                  out.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
     }
 
     @objc private func openDriverHelp() {
