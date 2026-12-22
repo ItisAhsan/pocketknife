@@ -26,6 +26,10 @@ enum NTFSDriver: String {
 
 enum NTFSManager {
 
+    /// The content hint macOS uses for NTFS media. Taken from the Content Hint in
+    /// /System/Library/Filesystems/ntfs.fs/Contents/Info.plist, not guessed.
+    static let contentHint = "Windows_NTFS"
+
     // MARK: processes
 
     static func runData(_ path: String, _ args: [String]) -> Data? {
@@ -78,25 +82,31 @@ enum NTFSManager {
               let disks = root["AllDisksAndPartitions"] as? [[String: Any]] else { return [] }
 
         var out: [NTFSPartition] = []
-        for disk in disks {
-            let parts = (disk["Partitions"] as? [[String: Any]]) ?? []
-            for p in parts {
-                guard (p["Content"] as? String) == "Windows_NTFS",
-                      let dev = p["DeviceIdentifier"] as? String else { continue }
-                let name = (p["VolumeName"] as? String) ?? dev
-                let rawMount = p["MountPoint"] as? String
-                let mount = (rawMount?.isEmpty ?? true) ? nil : rawMount
-                let size = (p["Size"] as? NSNumber)?.int64Value ?? 0
 
-                var ro = false, hib = false
-                if let m = mount {
-                    var s = statfs()
-                    if statfs(m, &s) == 0 { ro = (s.f_flags & UInt32(MNT_RDONLY)) != 0 }
-                    hib = FileManager.default.fileExists(atPath: m + "/hiberfil.sys")
-                }
-                out.append(NTFSPartition(device: dev, name: name, mountPath: mount,
-                                         readOnly: ro, sizeBytes: size, hibernated: hib))
+        func consider(_ entry: [String: Any]) {
+            guard (entry["Content"] as? String) == contentHint,
+                  let dev = entry["DeviceIdentifier"] as? String else { return }
+            let name = (entry["VolumeName"] as? String) ?? dev
+            let rawMount = entry["MountPoint"] as? String
+            let mount = (rawMount?.isEmpty ?? true) ? nil : rawMount
+            let size = (entry["Size"] as? NSNumber)?.int64Value ?? 0
+
+            var ro = false, hib = false
+            if let m = mount {
+                var s = statfs()
+                if statfs(m, &s) == 0 { ro = (s.f_flags & UInt32(MNT_RDONLY)) != 0 }
+                hib = FileManager.default.fileExists(atPath: m + "/hiberfil.sys")
             }
+            out.append(NTFSPartition(device: dev, name: name, mountPath: mount,
+                                     readOnly: ro, sizeBytes: size, hibernated: hib))
+        }
+
+        for disk in disks {
+            // A whole disk formatted NTFS with no partition table is common on USB
+            // sticks, and Apple registers a "Partitionless" NTFS probe for exactly
+            // that case. Walking only the Partitions array would miss it.
+            consider(disk)
+            for p in (disk["Partitions"] as? [[String: Any]]) ?? [] { consider(p) }
         }
         return out
     }
