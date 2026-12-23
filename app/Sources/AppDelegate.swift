@@ -183,6 +183,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let g = NSMenuItem(title: "  About write support…", action: #selector(openDriverHelp), keyEquivalent: "")
             g.target = self; menu.addItem(g)
         }
+        let dg = NSMenuItem(title: "  Copy NTFS Diagnostics", action: #selector(copyDiagnostics), keyEquivalent: "")
+        dg.target = self; menu.addItem(dg)
+
+        menu.addItem(.separator())
+        menu.addItem(header("MAIL SIGNATURE"))
+        switch SignatureManager.access() {
+        case .noMailData:
+            menu.addItem(note("  Mail is not set up on this Mac"))
+        case .needsFullDiskAccess:
+            menu.addItem(note("  Needs Full Disk Access to read Mail"))
+            let fda = NSMenuItem(title: "  Open Privacy Settings\u{2026}",
+                                 action: #selector(openFullDiskAccess), keyEquivalent: "")
+            fda.target = self; menu.addItem(fda)
+        case .ok:
+            let sigs = SignatureManager.signatures()
+            if sigs.isEmpty { menu.addItem(note("  No signatures found")) }
+            for sig in sigs {
+                menu.addItem(note("  \(sig.name ?? sig.id) \u{2014} "
+                                  + (sig.locked ? "locked" : "editable by Mail")))
+            }
+        }
+        let rep = NSMenuItem(title: "  Write Diagnostic Report\u{2026}",
+                             action: #selector(writeSignatureReport), keyEquivalent: "")
+        rep.target = self; menu.addItem(rep)
 
         menu.addItem(.separator())
         let login = NSMenuItem(title: "Launch at Login", action: #selector(toggleLogin), keyEquivalent: "")
@@ -273,6 +297,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func openDriverHelp() {
         if let u = URL(string: "https://github.com/dr-kbadawi/ttntfs") { NSWorkspace.shared.open(u) }
+    }
+
+    /// NTFS behaviour is hard to verify without the hardware, so make the
+    /// evidence one click away instead of asking people to describe it.
+    @objc func copyDiagnostics() {
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(NTFSManager.diagnostics(), forType: .string)
+    }
+
+    @objc private func openFullDiskAccess() {
+        if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
+            NSWorkspace.shared.open(u)
+        }
+    }
+
+    /// Dumps what Mail's signature store actually contains. Nothing writes into Mail
+    /// until that format has been read on a real machine rather than assumed.
+    @objc private func writeSignatureReport() {
+        guard let path = SignatureManager.writeReport() else { return }
+        NSWorkspace.shared.selectFile(path,
+            inFileViewerRootedAtPath: (path as NSString).deletingLastPathComponent)
     }
 
     @objc private func toggleLogin() {
