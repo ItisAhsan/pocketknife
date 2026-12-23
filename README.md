@@ -119,6 +119,46 @@ Pocketknife detects a driver if one is installed and will say so in the menu. It
 detects `hiberfil.sys`, since a Windows fast-shutdown leaves the volume unsafe to write
 and is a far more common cause of read-only mounts than people expect.
 
+#### How volumes are found, and what is actually tested
+
+`diskutil list` reports a partition's `Content` from the **partition scheme**, not from the
+filesystem on it. Built with `mkntfs` and attached as raw disk images, all three layouts are
+genuinely NTFS but report differently:
+
+| Layout | `Content` |
+|---|---|
+| MBR, partition type `0x07` | `Windows_NTFS` |
+| GPT, Microsoft basic data | `Microsoft Basic Data` |
+| Partitionless whole disk | `""` (empty) |
+
+Matching only `Windows_NTFS` — the Content Hint in Apple's own
+`/System/Library/Filesystems/ntfs.fs/Contents/Info.plist` — therefore finds MBR-formatted USB
+sticks and **silently misses every GPT-formatted drive**. Pocketknife did exactly that until
+this was measured. `Content` is now only a cheap pre-filter, and the filesystem itself is
+confirmed with `diskutil info`, whose `FilesystemType` is `ntfs` for all three.
+
+**Verified** against real `mkntfs` filesystems (not hand-crafted boot sectors) attached as raw
+disk images on macOS 27.3, Apple Silicon:
+
+- detection of all three layouts above, both mounted and unmounted
+- volume name, size and mount point
+- read-only detection — `statfs` when mounted, `diskutil` when not
+- `hiberfil.sys` detection and the hibernation warning
+- Mount / Unmount round trip through `diskutil`
+
+**Not verified**, and not honestly verifiable without the hardware:
+
+- **Anything involving an actual write.** No third-party driver is installed here, so the
+  read-write path has never run and `WritableVolume` has only ever been observed `false`.
+- Behaviour on a physical external disk rather than a disk image — bus, hot-removal and
+  Disk Arbitration timing all differ.
+- The menu rendering itself. Every function behind it is tested; the `NSMenu` layout is not.
+
+If you have a real NTFS drive, **Copy NTFS Diagnostics** in the menu — or
+`Pocketknife.app/Contents/MacOS/Pocketknife --diagnose` — dumps the raw `Content` strings, the
+classification result, the driver detection and the `statfs` flags. Pasting that into an issue
+is worth far more than a description of it.
+
 `Launch at Login` is in the menu. No daemon or LaunchAgent needed if you use the app.
 
 ## Install
